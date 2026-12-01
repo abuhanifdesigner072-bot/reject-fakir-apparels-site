@@ -1,0 +1,1203 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Reject Tracker</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one working screen. Entry form on the left, program lookup above the ledger on the right; on phones the lookup comes first, then the form, then the ledger. */
+:root{
+  --bg:#EBEFF0;
+  --surface:#FFFFFF;
+  --ink:#172026;
+  --muted:#586770;
+  --line:#D2D9DD;
+  --accent:#0E6B63;
+  --accent-ink:#FFFFFF;
+  --reject:#B93A0B;
+  --reject-soft:#F3DDD2;
+  --font-body:"IBM Plex Sans",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --font-num:"IBM Plex Mono",ui-monospace,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#11171A;
+    --surface:#192126;
+    --ink:#E5EBEE;
+    --muted:#93A2AB;
+    --line:#2B373D;
+    --accent:#3DB8AA;
+    --accent-ink:#0B1A18;
+    --reject:#FF9066;
+    --reject-soft:#3A2820;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#11171A;
+  --surface:#192126;
+  --ink:#E5EBEE;
+  --muted:#93A2AB;
+  --line:#2B373D;
+  --accent:#3DB8AA;
+  --accent-ink:#0B1A18;
+  --reject:#FF9066;
+  --reject-soft:#3A2820;
+  color-scheme:dark;
+}
+
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--ink);
+  font-family:var(--font-body);
+  font-size:15px;
+  line-height:1.5;
+  padding-block:28px 40px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+}
+.wrap{max-width:1080px;margin:0 auto;display:grid;gap:20px}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:12px}
+h1{font-size:1.75rem;line-height:1.15;margin:0;font-weight:600;letter-spacing:-0.01em;text-wrap:balance}
+.sub{margin:6px 0 0;color:var(--muted);max-width:60ch}
+.store{display:inline-flex;align-items:center;gap:8px;font-size:.8125rem;color:var(--muted)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--muted);flex:none}
+.store[data-mode="shared"] .dot{background:var(--accent)}
+
+.layout{
+  display:grid;
+  gap:20px;
+  grid-template-columns:minmax(0,340px) minmax(0,1fr);
+  grid-template-areas:"form lookup" "form report" "form ledger";
+  align-items:start;
+}
+.lookup{grid-area:lookup}
+.formcard{grid-area:form}
+.report{grid-area:report}
+.ledger{grid-area:ledger}
+@media (max-width:760px){
+  .layout{grid-template-columns:minmax(0,1fr);grid-template-areas:"lookup" "form" "report" "ledger"}
+}
+
+.card{background:var(--surface);border:1px solid var(--line);border-radius:6px;padding:18px;min-width:0}
+h2{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 14px;font-weight:600}
+label{display:block;font-size:.8125rem;font-weight:500;margin-bottom:6px}
+.field{margin-bottom:14px;min-width:0}
+.gap{margin-top:14px}
+input,select{
+  width:100%;height:42px;padding:0 12px;font:inherit;color:var(--ink);
+  background:var(--bg);border:1px solid var(--line);border-radius:4px;
+}
+input::placeholder{color:var(--muted);opacity:.8}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.num{font-family:var(--font-num);font-variant-numeric:tabular-nums}
+.row2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px}
+.btn{
+  height:44px;width:100%;border:0;border-radius:4px;background:var(--accent);color:var(--accent-ink);
+  font:inherit;font-weight:600;cursor:pointer;
+}
+.btn:disabled{opacity:.6;cursor:default}
+.msg{min-height:1.4em;font-size:.875rem;margin:10px 0 0}
+.msg.err{color:var(--reject)}
+.msg.ok{color:var(--accent)}
+
+.meta{color:var(--muted);font-size:.875rem}
+#summary{margin-top:16px}
+.total{
+  font-family:var(--font-num);font-variant-numeric:tabular-nums;font-weight:600;color:var(--reject);
+  font-size:clamp(2.25rem,8vw,3.25rem);line-height:1.1;margin:2px 0 4px;overflow-wrap:anywhere;
+}
+.total small{font-size:.4em;color:var(--muted);margin-left:8px;font-weight:500}
+.reasons{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:10px}
+.reasons li{display:grid;grid-template-columns:minmax(0,9rem) minmax(0,1fr) auto;gap:10px;align-items:center;font-size:.875rem}
+.reasons .name{overflow-wrap:anywhere}
+.bar{height:8px;background:var(--reject-soft);border-radius:2px;overflow:hidden}
+.bar i{display:block;height:100%;background:var(--reject)}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{
+  border:1px solid var(--line);background:var(--bg);color:var(--ink);border-radius:999px;
+  padding:6px 12px;font:inherit;font-size:.875rem;cursor:pointer;
+}
+
+.lhead{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.lhead h2{margin-bottom:10px}
+.tablewrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:860px;font-size:.9rem}
+th{
+  text-align:left;font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);
+  font-weight:600;padding:8px 10px;border-bottom:1px solid var(--line);
+}
+td{padding:10px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+th.r,td.r{text-align:right}
+td.nw{white-space:nowrap}
+td.qty{color:var(--reject);font-weight:600}
+tfoot td{border-bottom:0;font-weight:600}
+.del{
+  background:none;border:1px solid var(--line);color:var(--muted);border-radius:4px;
+  padding:4px 10px;font:inherit;font-size:.8125rem;cursor:pointer;
+}
+.del.armed{border-color:var(--reject);color:var(--reject);font-weight:600}
+.tabs{display:flex;width:fit-content;max-width:100%;border:1px solid var(--line);border-radius:4px;overflow-x:auto;margin-bottom:12px}
+.tab{border:0;background:var(--bg);color:var(--muted);font:inherit;font-size:.875rem;padding:8px 14px;cursor:pointer;white-space:nowrap;flex:none}
+.tab[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.scroll{max-height:360px;overflow:auto}
+.report table{min-width:340px}
+.empty{margin:4px 0 0;color:var(--muted)}
+input.chk{width:22px;height:22px;padding:0;margin:0;accent-color:var(--accent);cursor:pointer}
+.solvedcell{display:flex;align-items:flex-start;gap:8px}
+.solvedcell .meta{font-size:.75rem;line-height:1.3}
+tr.done td:not(:last-child){opacity:.6}
+.login{min-height:70vh;display:grid;place-items:center}
+.login .card{width:100%;max-width:360px;padding:24px}
+.login h1{font-size:1.5rem;margin-bottom:4px}
+.login .sub{margin-bottom:20px}
+.pw{position:relative}
+.pw input{padding-right:64px}
+.pw button{
+  position:absolute;right:6px;top:6px;height:30px;padding:0 10px;border:0;border-radius:4px;
+  background:none;color:var(--muted);font:inherit;font-size:.8125rem;cursor:pointer;
+}
+.who{display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap}
+.out{
+  background:none;border:1px solid var(--line);color:var(--ink);border-radius:4px;
+  padding:6px 12px;font:inherit;font-size:.8125rem;cursor:pointer;
+}
+</style>
+
+<div class="login" id="login" hidden>
+  <div class="card">
+    <h1>Reject Tracker</h1>
+    <p class="sub" id="lsub">Please log in to continue.</p>
+    <form id="lform" novalidate>
+      <div class="field">
+        <label for="lu">Username</label>
+        <input id="lu" type="text" autocomplete="username" autocapitalize="off" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="lp">Password</label>
+        <div class="pw">
+          <input id="lp" type="password" autocomplete="current-password">
+          <button type="button" id="lshow" aria-label="Show password">Show</button>
+        </div>
+      </div>
+      <div id="signupOnly" hidden>
+        <div class="field">
+          <label for="lp2">Confirm password</label>
+          <input id="lp2" type="password" autocomplete="new-password">
+        </div>
+        <div class="field">
+          <label for="lcode">Access code</label>
+          <input id="lcode" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Ask your admin for the code">
+        </div>
+      </div>
+      <button class="btn" id="lbtn" type="submit">Log in</button>
+      <p class="msg" id="lmsg" role="status" aria-live="polite"></p>
+      <p class="meta" style="margin:6px 0 0;text-align:center"><button type="button" class="out" id="lswitch">Create account</button></p>
+    </form>
+  </div>
+</div>
+
+<div class="wrap" id="app" hidden>
+  <header>
+    <div>
+      <h1>Reject Tracker</h1>
+      <p class="sub">Log reject quantity by program number and buyer, then look up the total kg by program number or by buyer.</p>
+    </div>
+    <div class="who">
+      <div class="store" id="store" data-mode="pending"><span class="dot"></span><span id="storeText">Connecting…</span></div>
+      <span class="meta" id="whoName"></span>
+      <button type="button" class="out" id="logout">Log out</button>
+    </div>
+  </header>
+
+  <div class="tabs" id="pages" role="tablist">
+    <button type="button" class="tab" role="tab" data-page="reject" aria-selected="true">Reject</button>
+    <button type="button" class="tab" role="tab" data-page="position" aria-selected="false">Position problem</button>
+  </div>
+
+  <div id="pg-reject">
+  <div class="layout">
+    <section class="card lookup" aria-labelledby="h-lookup">
+      <h2 id="h-lookup">Check a program</h2>
+      <label for="q">Program number</label>
+      <input id="q" type="search" placeholder="Type a program number" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <label class="gap" for="bf">Buyer</label>
+      <select id="bf"><option value="">All buyers</option></select>
+      <label class="gap" for="ff">Floor</label>
+      <select id="ff">
+        <option value="">All floors</option>
+        <option value="A">Floor A</option>
+        <option value="B">Floor B</option>
+        <option value="C">Floor C</option>
+        <option value="D">Floor D</option>
+        <option value="E">Floor E</option>
+        <option value="F">Floor F</option>
+      </select>
+      <div id="summary" aria-live="polite"></div>
+    </section>
+
+    <section class="card formcard" aria-labelledby="h-form">
+      <h2 id="h-form">Add reject entry</h2>
+      <form id="form" novalidate>
+        <div class="field">
+          <label for="program">Program number</label>
+          <input id="program" class="num" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="buyer">Buyer</label>
+          <input id="buyer" type="text" list="buyers" autocomplete="off" placeholder="Buyer name">
+          <datalist id="buyers"></datalist>
+        </div>
+        <div class="field">
+          <label for="floor">Floor</label>
+          <select id="floor">
+            <option value="">Select floor</option>
+            <option value="A">A</option>
+            <option value="B">B</option>
+            <option value="C">C</option>
+            <option value="D">D</option>
+            <option value="E">E</option>
+            <option value="F">F</option>
+          </select>
+        </div>
+        <div class="row2">
+          <div class="field">
+            <label for="date">Date</label>
+            <input id="date" type="date">
+          </div>
+          <div class="field">
+            <label for="qty">Reject (kg)</label>
+            <input id="qty" class="num" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00">
+          </div>
+        </div>
+        <div class="field">
+          <label for="reason">Reason</label>
+          <input id="reason" type="text" list="reasons" autocomplete="off" placeholder="Why was it rejected?">
+          <datalist id="reasons"></datalist>
+        </div>
+        <button class="btn" id="add" type="submit">Add entry</button>
+        <p class="msg" id="msg" role="status" aria-live="polite"></p>
+      </form>
+    </section>
+
+    <section class="card report" aria-labelledby="h-report">
+      <div class="lhead">
+        <h2 id="h-report">Totals by date, month, buyer and floor</h2>
+        <span class="meta" id="rscope"></span>
+      </div>
+      <div class="tabs" role="tablist">
+        <button type="button" class="tab" role="tab" id="tab-date" data-view="date" aria-selected="true">Date wise</button>
+        <button type="button" class="tab" role="tab" id="tab-month" data-view="month" aria-selected="false">Month wise</button>
+        <button type="button" class="tab" role="tab" id="tab-buyer" data-view="buyer" aria-selected="false">Buyer wise</button>
+        <button type="button" class="tab" role="tab" id="tab-floor" data-view="floor" aria-selected="false">Floor wise</button>
+      </div>
+      <div class="tablewrap scroll" id="rwrap">
+        <table>
+          <thead id="rhead"></thead>
+          <tbody id="rbody"></tbody>
+          <tfoot id="rfoot"></tfoot>
+        </table>
+      </div>
+      <p class="empty" id="rempty"></p>
+    </section>
+
+    <section class="card ledger" aria-labelledby="h-ledger">
+      <div class="lhead">
+        <h2 id="h-ledger">Entries</h2>
+        <span class="meta" id="count"></span>
+      </div>
+      <div class="tablewrap" id="tablewrap">
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Program</th><th>Buyer</th><th>Floor</th><th class="r">Reject (kg)</th><th>Reason</th><th>Position problem</th><th class="r"><span class="meta">&nbsp;</span></th></tr>
+          </thead>
+          <tbody id="rows"></tbody>
+          <tfoot id="foot"></tfoot>
+        </table>
+      </div>
+      <p class="empty" id="empty"></p>
+    </section>
+  </div>
+
+  <div id="pg-position" hidden>
+    <div class="layout">
+      <section class="card lookup" aria-labelledby="h-plookup">
+        <h2 id="h-plookup">Check a position problem</h2>
+        <label for="p-pf">Position</label>
+        <select id="p-pf"><option value="">All positions</option></select>
+        <label class="gap" for="p-bf">Buyer</label>
+        <select id="p-bf"><option value="">All buyers</option></select>
+        <label class="gap" for="p-ff">Floor</label>
+        <select id="p-ff">
+          <option value="">All floors</option>
+          <option value="A">Floor A</option><option value="B">Floor B</option><option value="C">Floor C</option>
+          <option value="D">Floor D</option><option value="E">Floor E</option><option value="F">Floor F</option>
+        </select>
+        <label class="gap" for="p-sf">Status</label>
+        <select id="p-sf">
+          <option value="">All</option>
+          <option value="pending">Pending</option>
+          <option value="solved">Solved</option>
+        </select>
+        <div id="p-summary" aria-live="polite"></div>
+      </section>
+
+      <section class="card formcard" aria-labelledby="h-pform">
+        <h2 id="h-pform">Add position problem</h2>
+        <form id="p-form" novalidate>
+          <div class="field">
+            <label for="p-position">Position problem</label>
+            <input id="p-position" type="text" list="positions" autocomplete="off" placeholder="Where is the problem?">
+            <datalist id="positions"></datalist>
+          </div>
+          <div class="field">
+            <label for="p-program">Program number</label>
+            <input id="p-program" class="num" type="text" autocomplete="off" autocapitalize="off" spellcheck="false">
+          </div>
+          <div class="field">
+            <label for="p-buyer">Buyer</label>
+            <input id="p-buyer" type="text" list="buyers" autocomplete="off" placeholder="Buyer name">
+          </div>
+          <div class="field">
+            <label for="p-floor">Floor</label>
+            <select id="p-floor">
+              <option value="">Select floor</option>
+              <option value="A">A</option><option value="B">B</option><option value="C">C</option>
+              <option value="D">D</option><option value="E">E</option><option value="F">F</option>
+            </select>
+          </div>
+          <div class="row2">
+            <div class="field">
+              <label for="p-date">Date</label>
+              <input id="p-date" type="date">
+            </div>
+            <div class="field">
+              <label for="p-qty">Reject (kg)</label>
+              <input id="p-qty" class="num" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00">
+            </div>
+          </div>
+          <div class="field">
+            <label for="p-reason">Reason</label>
+            <input id="p-reason" type="text" list="reasons" autocomplete="off" placeholder="Why was it rejected?">
+          </div>
+          <button class="btn" id="p-add" type="submit">Add entry</button>
+          <p class="msg" id="p-msg" role="status" aria-live="polite"></p>
+        </form>
+      </section>
+
+      <section class="card report" aria-labelledby="h-preport">
+        <div class="lhead">
+          <h2 id="h-preport">Totals by position problem</h2>
+        </div>
+        <div class="tablewrap scroll" id="p-rwrap">
+          <table>
+            <thead><tr><th>Position</th><th class="r">Programs</th><th class="r">Entries</th><th class="r">Reject (kg)</th></tr></thead>
+            <tbody id="p-rbody"></tbody>
+            <tfoot id="p-rfoot"></tfoot>
+          </table>
+        </div>
+        <p class="empty" id="p-rempty"></p>
+      </section>
+
+      <section class="card ledger" aria-labelledby="h-pledger">
+        <div class="lhead">
+          <h2 id="h-pledger">Position problem entries</h2>
+          <span class="meta" id="p-count"></span>
+        </div>
+        <div class="tablewrap" id="p-tablewrap">
+          <table>
+            <thead><tr><th>Date</th><th>Position</th><th>Program</th><th>Buyer</th><th>Floor</th><th class="r">Reject (kg)</th><th>Reason</th><th>Solved</th><th class="r"><span class="meta">&nbsp;</span></th></tr></thead>
+            <tbody id="p-rows"></tbody>
+          </table>
+        </div>
+        <p class="empty" id="p-empty"></p>
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var LS_KEY = 'reject-tracker-rows-v1';
+  var DEFAULT_REASONS = ['Color variation', 'Stain / dirt', 'Hole / damage', 'Size or GSM issue', 'Other'];
+  var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+
+  var rows = [];
+  var db = null;
+  var mode = 'pending';
+  var loaded = false;
+  var slowNote = false;
+  var loadFail = false;
+  var q = '';
+  var pendingDel = null;
+  var delTimer = null;
+  var view = 'date';
+  var buyerFilter = '';
+  var lastBuyerKey = null;
+  var floorFilter = '';
+  var FLOORS = ['A', 'B', 'C', 'D', 'E', 'F'];
+
+  function $(id) { return document.getElementById(id); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function norm(s) { return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
+  function fmtQty(n) { return new Intl.NumberFormat('en', { maximumFractionDigits: 2 }).format(n); }
+  function fmtDate(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+    if (!m) return s || '';
+    return m[3] + ' ' + MONTHS[+m[2] - 1] + ' ' + m[1];
+  }
+  function todayStr() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function h(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    if (attrs) {
+      for (var k in attrs) {
+        if (k === 'class') e.className = attrs[k];
+        else if (k === 'text') e.textContent = attrs[k];
+        else e.setAttribute(k, attrs[k]);
+      }
+    }
+    (kids || []).forEach(function (c) {
+      if (c != null) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c);
+    });
+    return e;
+  }
+  function sum(list) {
+    var t = 0;
+    list.forEach(function (r) { t += r.qty; });
+    return Math.round(t * 100) / 100;
+  }
+  function groupBy(list, key) {
+    var map = {};
+    var order = [];
+    list.forEach(function (r) {
+      var k = norm(r[key]);
+      if (!map[k]) { map[k] = { name: r[key], sum: 0, count: 0 }; order.push(k); }
+      map[k].sum += r.qty;
+      map[k].count += 1;
+    });
+    return order.map(function (k) { return map[k]; }).sort(function (a, b) { return b.sum - a.sum; });
+  }
+  function sorted() {
+    return rows.slice().sort(function (a, b) {
+      return String(b.date).localeCompare(String(a.date)) || (b.createdAt || 0) - (a.createdAt || 0);
+    });
+  }
+
+  function compute() {
+    var nq = norm(q);
+    var all = sorted();
+    if (buyerFilter) all = all.filter(function (r) { return norm(r.buyer) === norm(buyerFilter); });
+    if (floorFilter) all = all.filter(function (r) { return r.floor === floorFilter; });
+    if (!nq) return { kind: 'all', shown: all };
+    var exact = all.filter(function (r) { return norm(r.program) === nq; });
+    if (exact.length) return { kind: 'exact', shown: exact };
+    var part = all.filter(function (r) { return norm(r.program).indexOf(nq) > -1; });
+    return { kind: part.length ? 'partial' : 'none', shown: part };
+  }
+
+  function setMode(m) {
+    mode = m;
+    var s = $('store');
+    s.setAttribute('data-mode', m === 'shared' ? 'shared' : 'local');
+    $('storeText').textContent = m === 'shared'
+      ? 'Entries are saved with this page and shared with everyone who opens it'
+      : 'Entries are saved in this browser only';
+  }
+
+  function renderSummary(c) {
+    var box = $('summary');
+    box.replaceChildren();
+    var qt = q.trim();
+    if (c.kind === 'none') {
+      box.appendChild(h('p', { class: 'meta', text: 'No entries for “' + qt + '”.' }));
+      return;
+    }
+    if (c.kind === 'partial') {
+      box.appendChild(h('p', { class: 'meta', text: 'No program is exactly “' + qt + '”. Pick one of these:' }));
+      var chips = h('div', { class: 'chips' });
+      groupBy(c.shown, 'program').slice(0, 12).forEach(function (g) {
+        chips.appendChild(h('button', { type: 'button', class: 'chip', 'data-program': g.name }, [g.name + ' · ' + fmtQty(Math.round(g.sum * 100) / 100) + ' kg']));
+      });
+      box.appendChild(chips);
+      return;
+    }
+    var label = (c.kind === 'all' ? 'All programs' : 'Program ' + c.shown[0].program) + (buyerFilter ? ' · Buyer ' + buyerFilter : '') + (floorFilter ? ' · Floor ' + floorFilter : '');
+    box.appendChild(h('div', { class: 'meta', text: 'Total reject · ' + label }));
+    box.appendChild(h('div', { class: 'total' }, [fmtQty(sum(c.shown)), h('small', { text: 'kg' })]));
+    if (!c.shown.length) {
+      box.appendChild(h('div', { class: 'meta', text: 'No entries yet' }));
+      return;
+    }
+    var reasons = groupBy(c.shown, 'reason');
+    box.appendChild(h('div', { class: 'meta', text: c.shown.length + (c.shown.length === 1 ? ' entry' : ' entries') + ' · ' + reasons.length + (reasons.length === 1 ? ' reason' : ' reasons') }));
+    var max = reasons[0].sum || 1;
+    var ul = h('ul', { class: 'reasons' });
+    reasons.slice(0, 8).forEach(function (g) {
+      var bar = h('span', { class: 'bar' }, [h('i')]);
+      bar.firstChild.style.width = Math.max(2, Math.round(g.sum / max * 100)) + '%';
+      ul.appendChild(h('li', null, [
+        h('span', { class: 'name', text: g.name }),
+        bar,
+        h('span', { class: 'num', text: fmtQty(Math.round(g.sum * 100) / 100) + ' kg' })
+      ]));
+    });
+    box.appendChild(ul);
+  }
+
+  function renderTable(c) {
+    var body = $('rows');
+    var foot = $('foot');
+    body.replaceChildren();
+    foot.replaceChildren();
+    var n = c.shown.length;
+    $('count').textContent = n ? n + (n === 1 ? ' entry' : ' entries') : '';
+    $('tablewrap').hidden = n === 0;
+    var empty = $('empty');
+    empty.hidden = n !== 0;
+    if (n === 0) {
+      if (loadFail) empty.textContent = 'Could not load the saved entries. Reload the page to try again.';
+      else if (!loaded && slowNote) empty.textContent = 'Still trying to reach the saved entries. They may take a moment to appear.';
+      else if (!loaded) empty.textContent = 'Loading entries…';
+      else if (!rows.length) empty.textContent = 'No entries yet. Fill in the form to add the first reject entry.';
+      else empty.textContent = 'No entries match this program number.';
+      return;
+    }
+    c.shown.forEach(function (r) {
+      var armed = pendingDel === r.id;
+      body.appendChild(h('tr', null, [
+        h('td', { class: 'nw num', text: fmtDate(r.date) }),
+        h('td', { class: 'num', text: r.program }),
+        h('td', { text: r.buyer || '—' }),
+        h('td', { text: r.floor || '—' }),
+        h('td', { class: 'r num qty', text: fmtQty(r.qty) }),
+        h('td', { text: r.reason }),
+        h('td', { text: r.posProblem || '—' }),
+        h('td', { class: 'r nw' }, [h('button', { type: 'button', class: 'del' + (armed ? ' armed' : ''), 'data-del': r.id, text: armed ? 'Sure?' : 'Delete' })])
+      ]));
+    });
+    if (c.kind === 'all' || c.kind === 'exact') {
+      foot.appendChild(h('tr', null, [
+        h('td', { text: 'Total' }),
+        h('td'),
+        h('td'),
+        h('td'),
+        h('td', { class: 'r num qty', text: fmtQty(sum(c.shown)) }),
+        h('td'),
+        h('td'),
+        h('td')
+      ]));
+    }
+  }
+
+  function fmtMonth(k) {
+    var m = /^(\d{4})-(\d{2})$/.exec(k || '');
+    return m ? MONTHS[+m[2] - 1] + ' ' + m[1] : k;
+  }
+
+  function renderReport(c) {
+    var head = $('rhead');
+    var body = $('rbody');
+    var foot = $('rfoot');
+    var empty = $('rempty');
+    head.replaceChildren();
+    body.replaceChildren();
+    foot.replaceChildren();
+    ['date', 'month', 'buyer', 'floor'].forEach(function (v) {
+      $('tab-' + v).setAttribute('aria-selected', v === view ? 'true' : 'false');
+    });
+    var list = (c.kind === 'all' || c.kind === 'exact') ? c.shown : [];
+    var scope = c.kind === 'exact' ? 'Program ' + c.shown[0].program : (c.kind === 'all' ? 'All programs' : '');
+    var extra = [buyerFilter, floorFilter ? 'Floor ' + floorFilter : ''].filter(Boolean).join(' · ');
+    $('rscope').textContent = scope && extra ? scope + ' · ' + extra : scope;
+    if (!list.length) {
+      $('rwrap').hidden = true;
+      empty.hidden = false;
+      empty.textContent = (c.kind === 'partial' || c.kind === 'none')
+        ? 'Pick a program above to see its totals.'
+        : 'Totals will appear here after the first entry.';
+      return;
+    }
+    $('rwrap').hidden = false;
+    empty.hidden = true;
+    var groups = {};
+    var order = [];
+    var allPrograms = {};
+    list.forEach(function (r) {
+      var k = view === 'month' ? String(r.date).slice(0, 7) : (view === 'buyer' ? norm(r.buyer) : (view === 'floor' ? String(r.floor || '') : (view === 'position' ? norm(r.posProblem) : String(r.date))));
+      if (!groups[k]) { groups[k] = { name: view === 'position' ? (r.posProblem || '(Not set)') : (view === 'floor' ? (r.floor ? 'Floor ' + r.floor : '(No floor)') : (r.buyer || '(No buyer)')), sum: 0, count: 0, programs: {} }; order.push(k); }
+      var g = groups[k];
+      g.sum += r.qty;
+      g.count += 1;
+      g.programs[norm(r.program)] = 1;
+      allPrograms[norm(r.program)] = 1;
+    });
+    if (view === 'floor') {
+      FLOORS.forEach(function (f) {
+        if (!groups[f]) groups[f] = { name: 'Floor ' + f, sum: 0, count: 0, programs: {} };
+      });
+      order = FLOORS.slice();
+      if (groups['']) order.push('');
+    } else if (view === 'buyer' || view === 'position') {
+      order.sort(function (a, b) { return groups[b].sum - groups[a].sum; });
+    } else {
+      order.sort().reverse();
+    }
+    head.appendChild(h('tr', null, [
+      h('th', { text: view === 'month' ? 'Month' : (view === 'buyer' ? 'Buyer' : (view === 'floor' ? 'Floor' : (view === 'position' ? 'Position problem' : 'Date'))) }),
+      h('th', { class: 'r', text: 'Programs' }),
+      h('th', { class: 'r', text: 'Entries' }),
+      h('th', { class: 'r', text: 'Reject (kg)' })
+    ]));
+    order.forEach(function (k) {
+      var g = groups[k];
+      body.appendChild(h('tr', null, [
+        h('td', (view === 'buyer' || view === 'floor' || view === 'position') ? { text: g.name } : { class: 'nw num', text: view === 'month' ? fmtMonth(k) : fmtDate(k) }),
+        h('td', { class: 'r num', text: String(Object.keys(g.programs).length) }),
+        h('td', { class: 'r num', text: String(g.count) }),
+        h('td', { class: 'r num qty', text: fmtQty(Math.round(g.sum * 100) / 100) })
+      ]));
+    });
+    foot.appendChild(h('tr', null, [
+      h('td', { text: 'Total' }),
+      h('td', { class: 'r num', text: String(Object.keys(allPrograms).length) }),
+      h('td', { class: 'r num', text: String(list.length) }),
+      h('td', { class: 'r num qty', text: fmtQty(sum(list)) })
+    ]));
+  }
+
+  function renderBuyers() {
+    var names = groupBy(rows.filter(function (r) { return r.buyer; }), 'buyer')
+      .map(function (g) { return g.name; })
+      .sort(function (a, b) { return a.localeCompare(b); });
+    if (buyerFilter && !names.some(function (n) { return norm(n) === norm(buyerFilter); })) buyerFilter = '';
+    var key = names.join('|');
+    if (key !== lastBuyerKey) {
+      lastBuyerKey = key;
+      var dl = $('buyers');
+      dl.replaceChildren();
+      names.forEach(function (n) { dl.appendChild(h('option', { value: n })); });
+      var sel = $('bf');
+      sel.replaceChildren(h('option', { value: '', text: 'All buyers' }));
+      names.forEach(function (n) { sel.appendChild(h('option', { value: n, text: n })); });
+    }
+    $('bf').value = buyerFilter;
+  }
+
+  function renderReasons() {
+    var seen = {};
+    var list = [];
+    groupBy(rows, 'reason').forEach(function (g) { seen[norm(g.name)] = 1; list.push(g.name); });
+    DEFAULT_REASONS.forEach(function (r) { if (!seen[norm(r)]) list.push(r); });
+    var dl = $('reasons');
+    dl.replaceChildren();
+    list.forEach(function (r) { dl.appendChild(h('option', { value: r })); });
+  }
+
+  var DEFAULT_POS = ['Front body', 'Back body', 'Sleeve', 'Collar', 'Cuff', 'Hem', 'Other'];
+  function renderPositions() {
+    var seen = {};
+    var list = [];
+    groupBy(rows.filter(function (r) { return r.posProblem; }), 'posProblem').forEach(function (g) { seen[norm(g.name)] = 1; list.push(g.name); });
+    DEFAULT_POS.forEach(function (r) { if (!seen[norm(r)]) list.push(r); });
+    var dl = $('positions');
+    if (!dl) return;
+    dl.replaceChildren();
+    list.forEach(function (r) { dl.appendChild(h('option', { value: r })); });
+  }
+
+  function render() {
+    renderBuyers();
+    $('ff').value = floorFilter;
+    var c = compute();
+    renderSummary(c);
+    renderTable(c);
+    renderReport(c);
+    renderReasons();
+    renderPositions();
+    if (window.__rtChange) window.__rtChange();
+  }
+
+  function persistLocal() {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(rows)); } catch (e) {}
+  }
+  function loadLocal() {
+    try {
+      var raw = JSON.parse(localStorage.getItem(LS_KEY) || '[]');
+      rows = Array.isArray(raw) ? raw.filter(function (r) { return r && r.id; }) : [];
+    } catch (e) { rows = []; }
+    loaded = true;
+  }
+
+  function subscribe() {
+    var slow = setTimeout(function () { if (!loaded) { slowNote = true; render(); } }, 10000);
+    db.collection('rejects').onSnapshot(function (snap) {
+      rows = snap.docs.map(function (d) {
+        var x = d.data() || {};
+        return { id: d.id, program: String(x.program || ''), date: String(x.date || ''), qty: Number(x.qty) || 0, buyer: String(x.buyer || ''), floor: String(x.floor || ''), reason: String(x.reason || ''), posProblem: String(x.posProblem || ''), solved: x.solved === true, solvedAt: Number(x.solvedAt) || 0, solvedBy: String(x.solvedBy || ''), createdAt: Number(x.createdAt) || 0 };
+      });
+      loaded = true;
+      loadFail = false;
+      clearTimeout(slow);
+      render();
+    }, function () {
+      clearTimeout(slow);
+      loadFail = true;
+      render();
+    });
+  }
+
+  var ready = (async function () {
+    var d = null;
+    try {
+      if (window.claude && typeof window.claude.use === 'function') d = await window.claude.use('db');
+    } catch (e) { d = null; }
+    if (d) { db = d; setMode('shared'); subscribe(); }
+    else { setMode('local'); loadLocal(); render(); }
+  })();
+
+  async function save(rec) {
+    await ready;
+    if (db) {
+      await db.collection('rejects').add(rec);
+    } else {
+      rec.id = 'l' + Date.now() + Math.random().toString(36).slice(2, 6);
+      rows.push(rec);
+      persistLocal();
+      render();
+    }
+  }
+  async function remove(id) {
+    await ready;
+    if (db) {
+      await db.doc('rejects/' + id).delete();
+    } else {
+      rows = rows.filter(function (r) { return r.id !== id; });
+      persistLocal();
+      render();
+    }
+  }
+
+  async function update(id, patch) {
+    await ready;
+    if (db) {
+      var ref = db.doc('rejects/' + id);
+      if (typeof ref.update === 'function') await ref.update(patch);
+      else await ref.set(patch, { merge: true });
+    } else {
+      rows.forEach(function (r) { if (r.id === id) { for (var k in patch) r[k] = patch[k]; } });
+      persistLocal();
+      render();
+    }
+  }
+  window.__rt = { rows: function () { return rows; }, save: save, remove: remove, update: update };
+
+  function say(text, cls) {
+    var m = $('msg');
+    m.textContent = text;
+    m.className = 'msg' + (cls ? ' ' + cls : '');
+  }
+
+  $('q').addEventListener('input', function () {
+    q = this.value;
+    pendingDel = null;
+    render();
+  });
+
+  $('summary').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-program]');
+    if (!b) return;
+    q = b.getAttribute('data-program');
+    $('q').value = q;
+    render();
+  });
+
+  $('form').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    var program = $('program').value.trim().replace(/\s+/g, ' ');
+    var date = $('date').value;
+    var qty = parseFloat($('qty').value);
+    var buyer = $('buyer').value.trim().replace(/\s+/g, ' ');
+    var floor = $('floor').value;
+    var reason = $('reason').value.trim();
+    var posProblem = '';
+    if (!program) { say('Enter the program number.', 'err'); $('program').focus(); return; }
+    if (!buyer) { say('Enter the buyer name.', 'err'); $('buyer').focus(); return; }
+    if (!floor) { say('Select the floor.', 'err'); $('floor').focus(); return; }
+    if (!date) { say('Pick the date.', 'err'); $('date').focus(); return; }
+    if (!(qty > 0)) { say('Enter the reject quantity in kg, more than 0.', 'err'); $('qty').focus(); return; }
+    if (!reason) { say('Enter the reason for the reject.', 'err'); $('reason').focus(); return; }
+    var rec = { program: program, buyer: buyer, floor: floor, date: date, qty: Math.round(qty * 100) / 100, reason: reason, posProblem: posProblem, createdAt: Date.now() };
+    var btn = $('add');
+    btn.disabled = true;
+    try {
+      await save(rec);
+      say('Saved ' + fmtQty(rec.qty) + ' kg for program ' + program + '.', 'ok');
+      $('qty').value = '';
+      $('reason').value = '';
+      q = program;
+      buyerFilter = '';
+      floorFilter = '';
+      $('q').value = program;
+      render();
+      $('qty').focus();
+    } catch (e) {
+      say('Could not save this entry. Check that you can edit this page, then try again.', 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('rows').addEventListener('click', async function (ev) {
+    var b = ev.target.closest('[data-del]');
+    if (!b) return;
+    var id = b.getAttribute('data-del');
+    if (pendingDel === id) {
+      clearTimeout(delTimer);
+      pendingDel = null;
+      try { await remove(id); } catch (e) { say('Could not delete this entry.', 'err'); render(); }
+    } else {
+      pendingDel = id;
+      clearTimeout(delTimer);
+      delTimer = setTimeout(function () { pendingDel = null; render(); }, 4000);
+      render();
+    }
+  });
+
+  $('ff').addEventListener('change', function () {
+    floorFilter = this.value;
+    pendingDel = null;
+    render();
+  });
+
+  $('bf').addEventListener('change', function () {
+    buyerFilter = this.value;
+    pendingDel = null;
+    render();
+  });
+
+  document.querySelector('.tabs').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-view]');
+    if (!b) return;
+    view = b.getAttribute('data-view');
+    render();
+  });
+
+  $('date').value = todayStr();
+  render();
+})();
+</script>
+
+<script>
+(function () {
+  // Login gate. Built-in users: hash = SHA-256 of "rt1:" + username + ":" + password.
+  var USERS = {
+    admin: 'b8c6647559f4944da14f339ab80b96bfda8f80f7432b89e1ed39e34901f97a3a',
+    staff: '914c11a8d5fcd53b381bbfbb70e37f6aa4e8bfe87a426480b32f156251a1dfaf'
+  };
+  // New accounts can only be created with this access code. Change it here.
+  var SIGNUP_CODE = 'REJECT-2026';
+  var KEY = 'reject-tracker-user';
+  var LS_ACC = 'reject-tracker-accounts-v1';
+  var accounts = {};      // username -> hash (created through the page)
+  var adb = null;
+  var signup = false;
+  var accReady;
+
+  function $(id) { return document.getElementById(id); }
+  function getUser() { try { return sessionStorage.getItem(KEY) || ''; } catch (e) { return ''; } }
+  function setUser(u) { try { if (u) sessionStorage.setItem(KEY, u); else sessionStorage.removeItem(KEY); } catch (e) {} }
+  function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
+  async function sha(s) {
+    var buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+    return Array.prototype.map.call(new Uint8Array(buf), function (b) { return (b < 16 ? '0' : '') + b.toString(16); }).join('');
+  }
+  function say(t, ok) { var m = $('lmsg'); m.textContent = t; m.className = 'msg' + (t ? (ok ? ' ok' : ' err') : ''); }
+
+  function show(user) {
+    var on = !!user;
+    $('login').hidden = on;
+    $('app').hidden = !on;
+    $('whoName').textContent = on ? 'Logged in as ' + user : '';
+    if (!on) { $('lp').value = ''; $('lu').focus(); }
+  }
+  function setMode(s) {
+    signup = s;
+    $('signupOnly').hidden = !s;
+    $('lsub').textContent = s ? 'Create a new account.' : 'Please log in to continue.';
+    $('lbtn').textContent = s ? 'Create account' : 'Log in';
+    $('lswitch').textContent = s ? 'Back to log in' : 'Create account';
+    $('lp').autocomplete = s ? 'new-password' : 'current-password';
+    say('');
+  }
+
+  // Accounts are shared through the page database when available, otherwise kept in this browser.
+  accReady = (async function () {
+    try {
+      if (window.claude && typeof window.claude.use === 'function') adb = await window.claude.use('db');
+    } catch (e) { adb = null; }
+    if (!adb) {
+      try { var raw = JSON.parse(localStorage.getItem(LS_ACC) || '{}'); if (raw && typeof raw === 'object') accounts = raw; } catch (e) {}
+      return;
+    }
+    await new Promise(function (resolve) {
+      var done = false;
+      var t = setTimeout(function () { if (!done) { done = true; resolve(); } }, 6000);
+      adb.collection('accounts').onSnapshot(function (snap) {
+        var m = {};
+        snap.docs.forEach(function (d) {
+          var x = d.data() || {};
+          if (x.username && x.hash) m[String(x.username)] = String(x.hash);
+        });
+        accounts = m;
+        if (!done) { done = true; clearTimeout(t); resolve(); }
+      }, function () { if (!done) { done = true; clearTimeout(t); resolve(); } });
+    });
+  })();
+
+  async function createAccount(u, p) {
+    var hash = await sha('rt1:' + u + ':' + p);
+    if (adb) await adb.collection('accounts').add({ username: u, hash: hash, createdAt: Date.now() });
+    else { accounts[u] = hash; try { localStorage.setItem(LS_ACC, JSON.stringify(accounts)); } catch (e) {} }
+    accounts[u] = hash;
+  }
+
+  $('lform').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    var u = $('lu').value.trim().toLowerCase();
+    var p = $('lp').value;
+    if (!u || !p) { say('Enter username and password.'); return; }
+    var btn = $('lbtn');
+    btn.disabled = true;
+    try {
+      await accReady;
+      if (signup) {
+        if (!/^[a-z0-9._-]{3,20}$/.test(u)) { say('Username: 3 to 20 letters, numbers, dot, dash or underscore.'); return; }
+        if (p.length < 6) { say('Password must be at least 6 characters.'); return; }
+        if (p !== $('lp2').value) { say('Passwords do not match.'); return; }
+        if ($('lcode').value.trim() !== SIGNUP_CODE) { say('Wrong access code.'); return; }
+        if (has(USERS, u) || has(accounts, u)) { say('This username is already taken.'); return; }
+        await createAccount(u, p);
+        setUser(u);
+        $('lp2').value = ''; $('lcode').value = '';
+        setMode(false);
+        show(u);
+        return;
+      }
+      var hash = await sha('rt1:' + u + ':' + p);
+      var stored = has(USERS, u) ? USERS[u] : (has(accounts, u) ? accounts[u] : null);
+      if (stored && stored === hash) { say(''); setUser(u); show(u); }
+      else { say('Wrong username or password.'); $('lp').value = ''; $('lp').focus(); }
+    } catch (e) {
+      say(signup ? 'Could not create the account. Try again.' : 'Login is not available in this browser.');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  $('lswitch').addEventListener('click', function () { setMode(!signup); });
+  $('lshow').addEventListener('click', function () {
+    var i = $('lp');
+    var showing = i.type === 'text';
+    i.type = showing ? 'password' : 'text';
+    this.textContent = showing ? 'Show' : 'Hide';
+  });
+  $('logout').addEventListener('click', function () { setUser(''); show(''); });
+
+  show(getUser());
+})();
+</script>
+
+
+<script>
+(function () {
+  var MONTHS = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  var pf = '', bf = '', ff = '', sf = '', pendingDel = null, delTimer = null;
+
+  function $(id) { return document.getElementById(id); }
+  function norm(s) { return String(s || '').trim().replace(/\s+/g, ' ').toLowerCase(); }
+  function fmtQty(n) { return new Intl.NumberFormat('en', { maximumFractionDigits: 2 }).format(Math.round(n * 100) / 100); }
+  function fmtDate(s) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || '');
+    return m ? m[3] + ' ' + MONTHS[+m[2] - 1] + ' ' + m[1] : (s || '');
+  }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function today() { var d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function h(tag, attrs, kids) {
+    var e = document.createElement(tag);
+    if (attrs) for (var k in attrs) { if (k === 'class') e.className = attrs[k]; else if (k === 'text') e.textContent = attrs[k]; else e.setAttribute(k, attrs[k]); }
+    (kids || []).forEach(function (c) { if (c != null) e.appendChild(typeof c === 'string' ? document.createTextNode(c) : c); });
+    return e;
+  }
+  function all() { return window.__rt ? window.__rt.rows().filter(function (r) { return r.posProblem; }) : []; }
+  function fill(sel, names, firstLabel, current) {
+    sel.replaceChildren(h('option', { value: '', text: firstLabel }));
+    names.forEach(function (n) { sel.appendChild(h('option', { value: n, text: n })); });
+    sel.value = current;
+  }
+  function uniq(list, key) {
+    var seen = {}, out = [];
+    list.forEach(function (r) { var k = norm(r[key]); if (k && !seen[k]) { seen[k] = 1; out.push(r[key]); } });
+    return out.sort(function (a, b) { return a.localeCompare(b); });
+  }
+
+  function render() {
+    var base = all();
+    var positions = uniq(base, 'posProblem'), buyers = uniq(base, 'buyer');
+    if (pf && positions.every(function (n) { return norm(n) !== norm(pf); })) pf = '';
+    if (bf && buyers.every(function (n) { return norm(n) !== norm(bf); })) bf = '';
+    fill($('p-pf'), positions, 'All positions', pf);
+    fill($('p-bf'), buyers, 'All buyers', bf);
+    $('p-ff').value = ff;
+    $('p-sf').value = sf;
+
+    var list = base.filter(function (r) {
+      return (!pf || norm(r.posProblem) === norm(pf)) && (!bf || norm(r.buyer) === norm(bf)) && (!ff || r.floor === ff) && (!sf || (sf === 'solved') === !!r.solved);
+    }).sort(function (a, b) { return String(b.date).localeCompare(String(a.date)) || (b.createdAt || 0) - (a.createdAt || 0); });
+
+    var total = 0, groups = {}, order = [], progs = {};
+    list.forEach(function (r) {
+      total += r.qty;
+      var k = norm(r.posProblem);
+      if (!groups[k]) { groups[k] = { name: r.posProblem, sum: 0, count: 0, programs: {} }; order.push(k); }
+      groups[k].sum += r.qty; groups[k].count++; groups[k].programs[norm(r.program)] = 1; progs[norm(r.program)] = 1;
+    });
+    order.sort(function (a, b) { return groups[b].sum - groups[a].sum; });
+
+    var box = $('p-summary');
+    box.replaceChildren();
+    var label = (pf ? pf : 'All positions') + (bf ? ' · Buyer ' + bf : '') + (ff ? ' · Floor ' + ff : '');
+    box.appendChild(h('div', { class: 'meta', text: 'Total reject · ' + label }));
+    box.appendChild(h('div', { class: 'total' }, [fmtQty(total), h('small', { text: 'kg' })]));
+    box.appendChild(h('div', { class: 'meta', text: list.length + (list.length === 1 ? ' entry' : ' entries') + ' · ' + order.length + (order.length === 1 ? ' position' : ' positions') }));
+    var nSolved = list.filter(function (r) { return r.solved; }).length;
+    box.appendChild(h('div', { class: 'meta', text: (list.length - nSolved) + ' pending · ' + nSolved + ' solved' }));
+
+    var rb = $('p-rbody'), rf = $('p-rfoot');
+    rb.replaceChildren(); rf.replaceChildren();
+    $('p-rwrap').hidden = !list.length;
+    $('p-rempty').hidden = !!list.length;
+    $('p-rempty').textContent = 'Totals will appear here after the first position problem entry.';
+    order.forEach(function (k) {
+      var g = groups[k];
+      rb.appendChild(h('tr', null, [
+        h('td', { text: g.name }),
+        h('td', { class: 'r num', text: String(Object.keys(g.programs).length) }),
+        h('td', { class: 'r num', text: String(g.count) }),
+        h('td', { class: 'r num qty', text: fmtQty(g.sum) })
+      ]));
+    });
+    if (list.length) rf.appendChild(h('tr', null, [
+      h('td', { text: 'Total' }),
+      h('td', { class: 'r num', text: String(Object.keys(progs).length) }),
+      h('td', { class: 'r num', text: String(list.length) }),
+      h('td', { class: 'r num qty', text: fmtQty(total) })
+    ]));
+
+    var body = $('p-rows');
+    body.replaceChildren();
+    $('p-count').textContent = list.length ? list.length + (list.length === 1 ? ' entry' : ' entries') : '';
+    $('p-tablewrap').hidden = !list.length;
+    $('p-empty').hidden = !!list.length;
+    $('p-empty').textContent = base.length ? 'No entries match these filters.' : 'No position problem entries yet. Fill in the form to add the first one.';
+    list.forEach(function (r) {
+      var armed = pendingDel === r.id;
+      var chk = h('input', { type: 'checkbox', class: 'chk', 'data-solve': r.id, 'aria-label': 'Mark as solved' });
+      chk.checked = !!r.solved;
+      var info = h('span', { class: 'meta', text: r.solved ? 'Solved' + (r.solvedAt ? ' · ' + fmtDate(dstr(r.solvedAt)) : '') + (r.solvedBy ? ' · ' + r.solvedBy : '') : 'Pending' });
+      body.appendChild(h('tr', r.solved ? { class: 'done' } : null, [
+        h('td', { class: 'nw num', text: fmtDate(r.date) }),
+        h('td', { text: r.posProblem }),
+        h('td', { class: 'num', text: r.program }),
+        h('td', { text: r.buyer || '—' }),
+        h('td', { text: r.floor || '—' }),
+        h('td', { class: 'r num qty', text: fmtQty(r.qty) }),
+        h('td', { text: r.reason || '—' }),
+        h('td', null, [h('label', { class: 'solvedcell', style: 'margin:0;font-weight:400' }, [chk, info])]),
+        h('td', { class: 'r nw' }, [h('button', { type: 'button', class: 'del' + (armed ? ' armed' : ''), 'data-del': r.id, text: armed ? 'Sure?' : 'Delete' })])
+      ]));
+    });
+  }
+  window.__rtChange = function () { if (!$('pg-position').hidden) render(); };
+
+  function dstr(ms) { var d = new Date(ms); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function who() { try { return sessionStorage.getItem('reject-tracker-user') || ''; } catch (e) { return ''; } }
+  function say(t, cls) { var m = $('p-msg'); m.textContent = t; m.className = 'msg' + (cls ? ' ' + cls : ''); }
+
+  $('pages').addEventListener('click', function (ev) {
+    var b = ev.target.closest('[data-page]');
+    if (!b) return;
+    var pg = b.getAttribute('data-page');
+    $('pg-reject').hidden = pg !== 'reject';
+    $('pg-position').hidden = pg !== 'position';
+    Array.prototype.forEach.call($('pages').querySelectorAll('.tab'), function (t) {
+      t.setAttribute('aria-selected', t === b ? 'true' : 'false');
+    });
+    if (pg === 'position') render();
+  });
+  $('p-pf').addEventListener('change', function () { pf = this.value; pendingDel = null; render(); });
+  $('p-bf').addEventListener('change', function () { bf = this.value; pendingDel = null; render(); });
+  $('p-sf').addEventListener('change', function () { sf = this.value; pendingDel = null; render(); });
+  $('p-rows').addEventListener('change', async function (ev) {
+    var c = ev.target.closest('[data-solve]');
+    if (!c) return;
+    var on = c.checked;
+    c.disabled = true;
+    try {
+      await window.__rt.update(c.getAttribute('data-solve'), on ? { solved: true, solvedAt: Date.now(), solvedBy: who() } : { solved: false, solvedAt: 0, solvedBy: '' });
+    } catch (e) { say('Could not update this entry. Check that you can edit this page, then try again.', 'err'); }
+    render();
+  });
+  $('p-ff').addEventListener('change', function () { ff = this.value; pendingDel = null; render(); });
+
+  $('p-form').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    var position = $('p-position').value.trim().replace(/\s+/g, ' ');
+    var program = $('p-program').value.trim().replace(/\s+/g, ' ');
+    var buyer = $('p-buyer').value.trim().replace(/\s+/g, ' ');
+    var floor = $('p-floor').value;
+    var date = $('p-date').value;
+    var qty = parseFloat($('p-qty').value);
+    var note = $('p-reason').value.trim();
+    if (!position) { say('Enter the position problem.', 'err'); $('p-position').focus(); return; }
+    if (!program) { say('Enter the program number.', 'err'); $('p-program').focus(); return; }
+    if (!buyer) { say('Enter the buyer name.', 'err'); $('p-buyer').focus(); return; }
+    if (!floor) { say('Select the floor.', 'err'); $('p-floor').focus(); return; }
+    if (!date) { say('Pick the date.', 'err'); $('p-date').focus(); return; }
+    if (!(qty > 0)) { say('Enter the reject quantity in kg, more than 0.', 'err'); $('p-qty').focus(); return; }
+    if (!note) { say('Enter the reason for the reject.', 'err'); $('p-reason').focus(); return; }
+    var rec = { program: program, buyer: buyer, floor: floor, date: date, qty: Math.round(qty * 100) / 100, reason: note, posProblem: position, createdAt: Date.now() };
+    var btn = $('p-add');
+    btn.disabled = true;
+    try {
+      await window.__rt.save(rec);
+      say('Saved ' + fmtQty(rec.qty) + ' kg for ' + position + '.', 'ok');
+      $('p-qty').value = ''; $('p-reason').value = '';
+      render();
+      $('p-qty').focus();
+    } catch (e) {
+      say('Could not save this entry. Check that you can edit this page, then try again.', 'err');
+    } finally { btn.disabled = false; }
+  });
+
+  $('p-rows').addEventListener('click', async function (ev) {
+    var b = ev.target.closest('[data-del]');
+    if (!b) return;
+    var id = b.getAttribute('data-del');
+    if (pendingDel === id) {
+      clearTimeout(delTimer); pendingDel = null;
+      try { await window.__rt.remove(id); } catch (e) { say('Could not delete this entry.', 'err'); render(); }
+    } else {
+      pendingDel = id; clearTimeout(delTimer);
+      delTimer = setTimeout(function () { pendingDel = null; render(); }, 4000);
+      render();
+    }
+  });
+
+  $('p-date').value = today();
+  render();
+})();
+</script>
+
+</body></html>
